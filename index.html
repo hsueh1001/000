@@ -35,6 +35,9 @@
   .hrow:last-child { border-bottom: none; }
   .hrow .ht { font-size: 12px; color: #8a776d; }
   .hrow .hx { font-size: 14px; margin-top: 2px; line-height: 1.5; }
+  .row { display: flex; gap: 8px; align-items: center; margin-bottom: 8px; }
+  .row select { flex: 1; min-width: 0; }
+  .row input { width: 80px; flex-shrink: 0; }
   .mask { position: fixed; inset: 0; background: rgba(0,0,0,.45); display: none; align-items: center; justify-content: center; padding: 16px; z-index: 50; }
   .mask.show { display: flex; }
   .modal { background: #fff; border-radius: 14px; padding: 18px; width: 100%; max-width: 320px; }
@@ -49,6 +52,7 @@
   <h1>☕ 我的寄杯</h1>
   <div id="msg" class="msg"></div>
   <div id="app"><div class="center">載入中…</div></div>
+  <div id="dep"></div>
 </div>
 
 <div class="mask" id="mask">
@@ -121,7 +125,7 @@
 
   function bindHtml() {
     return '<div class="panel"><div class="who">第一次使用</div>' +
-      '<div class="hint" style="margin-top:0;">請輸入寄杯時登記的手機號碼，綁定一次後，之後點選單就會直接看到你的寄杯。</div>' +
+      '<div class="hint" style="margin-top:0;">請輸入寄杯時登記的手機號碼，綁定一次後，之後點選單就會直接看到你的寄杯。<br>還沒寄過杯的新客人，請直接使用下方的「我要寄杯」。</div>' +
       '<label>手機號碼</label>' +
       '<input id="bind-code" type="tel" inputmode="numeric" maxlength="14" placeholder="例如 0912345678">' +
       '<button class="main" id="btn-bind" onclick="doBind()">綁定</button></div>';
@@ -149,7 +153,89 @@
     if (!st || !st.accounts || !st.accounts.length) return bindHtml();
     return st.accounts.map(accountHtml).join('');
   }
-  function render() { $('app').innerHTML = viewHtml(state); }
+  function pendHtml(st) {
+    if (!st || !st.pending || !st.pending.length) return '';
+    return '<div class="panel"><div class="done" style="margin:0;">⏳ 寄杯申請已送出，請到櫃檯付款，店員確認收款後生效。<br><small>' +
+      st.pending.map(esc).join('<br>') + '</small></div></div>';
+  }
+  function render() {
+    $('app').innerHTML = pendHtml(state) + viewHtml(state);
+    const p = $('dep-phone');
+    if (p && !p.value && state && state.accounts && state.accounts.length === 1) p.value = state.accounts[0].phone;
+  }
+
+  /* ---------- 我要寄杯 ---------- */
+  let MENU = [];
+  function menuOptions() {
+    return '<option value="">-- 選擇品項 --</option>' +
+      MENU.map(function (m) { return '<option value="' + esc(m) + '">' + esc(m) + '</option>'; }).join('');
+  }
+  function renderDep() {
+    $('dep').innerHTML = '<div class="panel"><div class="who">我要寄杯</div>' +
+      '<div class="hint" style="margin-top:0;">送出後請到櫃檯付款，店員確認收款後生效（3 天內有效）。第一次寄杯的新客人，店員核准後會自動綁定這個 LINE。</div>' +
+      '<label>手機號碼</label><input id="dep-phone" type="tel" inputmode="numeric" maxlength="14" placeholder="例如 0912345678">' +
+      '<label>姓名（第一次寄杯才需要）</label><input id="dep-name" type="text" maxlength="20" placeholder="例如：林小姐">' +
+      '<label>寄杯品項（杯數須為偶數）</label><div id="dep-items"></div>' +
+      '<button class="ghost" onclick="addRow()">＋ 新增品項</button>' +
+      '<button class="main" id="btn-dep" onclick="submitDep()">送出寄杯申請</button></div>';
+    addRow();
+  }
+  function addRow() {
+    const box = $('dep-items');
+    if (box.children.length >= 5) { showMsg('單次最多 5 個品項', false); return; }
+    const div = document.createElement('div');
+    div.className = 'row';
+    div.innerHTML = '<select>' + menuOptions() + '</select>' +
+      '<input type="number" min="2" step="2" value="6" inputmode="numeric">' +
+      '<button class="small" type="button" style="background:#b23b2e;">✕</button>';
+    div.querySelector('input').addEventListener('change', function () {
+      let v = parseInt(this.value, 10);
+      if (isNaN(v) || v < 2) v = 2;
+      if (v % 2 !== 0) v += 1;
+      this.value = v;
+    });
+    div.querySelector('button').addEventListener('click', function () {
+      if (box.children.length > 1) div.remove();
+    });
+    box.appendChild(div);
+  }
+  async function submitDep() {
+    const phone = $('dep-phone').value.trim();
+    const name = $('dep-name').value.trim();
+    const items = [];
+    const rows = $('dep-items').children;
+    for (let i = 0; i < rows.length; i++) {
+      const item = rows[i].querySelector('select').value;
+      const qty = parseInt(rows[i].querySelector('input').value, 10);
+      if (item) items.push({ item: item, qty: qty });
+    }
+    if (!phone) { showMsg('請輸入手機號碼', false); return; }
+    if (!items.length) { showMsg('請至少選擇一個品項', false); return; }
+    for (let i = 0; i < items.length; i++) {
+      if (isNaN(items[i].qty) || items[i].qty < 2 || items[i].qty % 2 !== 0) {
+        showMsg('「' + items[i].item + '」的杯數必須是偶數', false); return;
+      }
+    }
+    const btn = $('btn-dep'); btn.disabled = true; btn.textContent = '送出中...';
+    hideMsg();
+    try {
+      const r = await api({ action: 'deposit', name: name, phone: phone, items: items });
+      btn.disabled = false; btn.textContent = '送出寄杯申請';
+      if (!r.ok) { showMsg(r.msg || '送出失敗', false); return; }
+      $('dep-phone').value = ''; $('dep-name').value = '';
+      $('dep-items').innerHTML = ''; addRow();
+      await load('已送出申請：' + r.text + '。請到櫃檯付款，店員確認收款後即生效（' + r.days + ' 天內有效）。');
+    } catch (e) {
+      btn.disabled = false; btn.textContent = '送出寄杯申請';
+      showMsg('送出失敗：' + e.message, false);
+    }
+  }
+  async function loadMenu() {
+    try {
+      const r = await api({ action: 'menu' });
+      if (r && r.ok) MENU = r.menu || [];
+    } catch (e) {}
+  }
 
   /* ---------- 與 Apps Script 溝通 ---------- */
   async function api(body) {
@@ -226,6 +312,8 @@
     try {
       await liff.init({ liffId: LIFF_ID });
       if (!liff.isLoggedIn()) { liff.login({ redirectUri: location.href }); return; }
+      await loadMenu();
+      renderDep();
       await load();
     } catch (e) {
       $('app').innerHTML = '<div class="panel"><div class="center">無法開啟：' + esc(e.message) + '</div></div>';
