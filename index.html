@@ -53,6 +53,7 @@
   <div id="msg" class="msg"></div>
   <div id="app"><div class="center">載入中…</div></div>
   <div id="dep"></div>
+  <div id="bind"></div>
 </div>
 
 <div class="mask" id="mask">
@@ -124,8 +125,8 @@
   }
 
   function bindHtml() {
-    return '<div class="panel"><div class="who">第一次使用</div>' +
-      '<div class="hint" style="margin-top:0;">請輸入寄杯時登記的手機號碼，綁定一次後，之後點選單就會直接看到你的寄杯。<br>還沒寄過杯的新客人，請直接使用下方的「我要寄杯」。</div>' +
+    return '<div class="panel"><div class="who">已寄過杯？綁定 LINE</div>' +
+      '<div class="hint" style="margin-top:0;">請輸入寄杯時登記的手機號碼，綁定一次後，之後點選單就會直接看到你的寄杯。<br>還沒寄過杯的新客人，請直接使用上方的「我要寄杯」。</div>' +
       '<label>手機號碼</label>' +
       '<input id="bind-code" type="tel" inputmode="numeric" maxlength="14" placeholder="例如 0912345678">' +
       '<button class="main" id="btn-bind" onclick="doBind()">綁定</button></div>';
@@ -159,7 +160,9 @@
       st.pending.map(esc).join('<br>') + '</small></div></div>';
   }
   function render() {
-    $('app').innerHTML = pendHtml(state) + viewHtml(state);
+    const has = state && state.accounts && state.accounts.length;
+    $('app').innerHTML = pendHtml(state) + (has ? viewHtml(state) : '');
+    $('bind').innerHTML = has ? '' : bindHtml();
     const p = $('dep-phone');
     if (p && !p.value && state && state.accounts && state.accounts.length === 1) p.value = state.accounts[0].phone;
   }
